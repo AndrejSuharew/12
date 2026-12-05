@@ -23,20 +23,45 @@ jobs:
       DB_USER: optiplan
       DB_PASSWORD: optiplan_secret
       DB_NAME: optiplan_db
+      TEST_DATABASE_URL: postgresql+psycopg2://optiplan:optiplan_secret@localhost:5432/optiplan_db
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: "pip"
 
       - name: Install dependencies
-        run: pip install -r requirements.txt pytest-cov
+        run: pip install -r requirements.txt pytest-cov httpx mypy radon bandit
 
       - name: Lint and format check
         run: ruff check . && ruff format --check .
 
-      - name: Run unit tests
-        run: pytest --cov=app --cov-report=xml --cov-fail-under=70
+      - name: Type check (mypy)
+        run: mypy app/ --ignore-missing-imports
+
+      - name: Security check (bandit)
+        run: bandit -r app/ -ll
+
+      - name: Complexity Quality Gate (CC <= 10)
+        run: |
+          COMPLEX=$(radon cc app/ -nc)
+          if [ -n "$COMPLEX" ]; then
+            echo "Обнаружены функции со сложностью > 10:"
+            echo "$COMPLEX"
+            exit 1
+          fi
+
+      - name: Run tests with PostgreSQL & coverage gate (>= 70%)
+        run: pytest --cov=app --cov-report=xml --cov-report=term-missing --cov-fail-under=70
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: coverage.xml
 
       - name: Build Docker image
         run: docker build -t optiplan-app:ci .
