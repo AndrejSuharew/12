@@ -4,8 +4,9 @@
 Два режима:
 
 1) Сбор из GitHub API и расчёт:
-       export GITHUB_TOKEN=ghp_...            # токен с правом чтения репозитория
-       python flow_metrics.py collect --repo owner/name --deploy-workflow deploy.yml --out data
+       export GITHUB_TOKEN=ghp_...  # токен с правом чтения репозитория
+       python flow_metrics.py collect --repo owner/name \
+           --deploy-workflow deploy.yml --out data
        python flow_metrics.py report --data data --out docs/04-metrics
 
 2) Только расчёт по CSV (GitLab, другой трекер, ручная выгрузка):
@@ -13,8 +14,9 @@
 
 Формат CSV в каталоге data (даты ISO 8601, например 2026-10-05T14:30:00Z):
   issues.csv       id,title,labels,created,started,done
-                   labels через ';'; started — момент начала работы (пусто, если не начата);
-                   done — момент завершения (пусто, если не завершена)
+                   labels через ';'; started — момент начала работы
+                   (пусто, если не начата); done — момент завершения
+                   (пусто, если не завершена)
   prs.csv          id,title,created,first_commit,first_review,merged,size
   deployments.csv  id,time,status          status: success | failure
 
@@ -26,6 +28,7 @@
 
 Графики строятся, если установлен matplotlib (pip install matplotlib).
 """
+
 import argparse
 import csv
 import json
@@ -33,10 +36,9 @@ import os
 import statistics
 import sys
 import urllib.request
-from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 
-API = "https://api.github.com"
+API = "https://github.com"
 
 
 # ───────────────────────────── утилиты
@@ -73,7 +75,14 @@ def gh(path, token, params=""):
     url = f"{API}{path}{'&' if '?' in path else '?'}per_page=100{params}"
     out = []
     while url:
-        req = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json", "Authorization": f"Bearer {token}", "X-GitHub-Api-Version": "2022-11-28"})
+        req = urllib.request.Request(
+            url,
+            headers={
+                "Accept": "application/vnd.github+json",
+                "Authorization": f"Bearer {token}",
+                "X-GitHub-Api-Version": "2022-11-28",
+            },
+        )
         with urllib.request.urlopen(req) as r:
             data = json.loads(r.read().decode())
             link = r.headers.get("Link", "")
@@ -81,7 +90,7 @@ def gh(path, token, params=""):
         url = None
         for part in link.split(","):
             if 'rel="next"' in part:
-                url = part[part.find("<") + 1:part.find(">")]
+                url = part[part.find("<") + 1 : part.find(">")]
     return out
 
 
@@ -99,12 +108,28 @@ def collect(a):
             continue
         started = None
         for ev in gh(f"/repos/{repo}/issues/{it['number']}/events", token):
-            is_start = ev["event"] == "assigned" or (ev["event"] == "labeled" and ev.get("label", {}).get("name", "").lower() == a.start_label.lower())
+            is_start = ev["event"] == "assigned" or (
+                ev["event"] == "labeled"
+                and ev.get("label", {}).get("name", "").lower() == a.start_label.lower()
+            )
             if is_start:
                 t = ts(ev["created_at"])
                 started = t if started is None or t < started else started
-        rows.append([it["number"], it["title"], ";".join(l["name"] for l in it["labels"]), it["created_at"], iso(started), it.get("closed_at") or ""])
-    write(os.path.join(a.out, "issues.csv"), ["id", "title", "labels", "created", "started", "done"], rows)
+        rows.append(
+            [
+                it["number"],
+                it["title"],
+                ";".join(lbl["name"] for lbl in it["labels"]),
+                it["created_at"],
+                iso(started),
+                it.get("closed_at") or "",
+            ]
+        )
+    write(
+        os.path.join(a.out, "issues.csv"),
+        ["id", "title", "labels", "created", "started", "done"],
+        rows,
+    )
 
     print("Pull request…")
     rows = []
@@ -113,20 +138,52 @@ def collect(a):
             continue
         n = pr["number"]
         commits = gh(f"/repos/{repo}/pulls/{n}/commits", token)
-        first_commit = min((ts(c["commit"]["author"]["date"]) for c in commits), default=None)
+        first_commit = min(
+            (ts(c["commit"]["author"]["date"]) for c in commits), default=None
+        )
         reviews = gh(f"/repos/{repo}/pulls/{n}/reviews", token)
-        first_review = min((ts(r["submitted_at"]) for r in reviews if r.get("submitted_at")), default=None)
-        req = urllib.request.Request(f"{API}/repos/{repo}/pulls/{n}", headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"})
+        first_review = min(
+            (ts(r["submitted_at"]) for r in reviews if r.get("submitted_at")),
+            default=None,
+        )
+        req = urllib.request.Request(
+            f"{API}/repos/{repo}/pulls/{n}",
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Accept": "application/vnd.github+json",
+            },
+        )
         with urllib.request.urlopen(req) as r:
             det = json.loads(r.read().decode())
-        rows.append([n, pr["title"], pr["created_at"], iso(first_commit), iso(first_review), pr["merged_at"], det.get("additions", 0) + det.get("deletions", 0)])
-    write(os.path.join(a.out, "prs.csv"), ["id", "title", "created", "first_commit", "first_review", "merged", "size"], rows)
+        rows.append(
+            [
+                n,
+                pr["title"],
+                pr["created_at"],
+                iso(first_commit),
+                iso(first_review),
+                pr["merged_at"],
+                det.get("additions", 0) + det.get("deletions", 0),
+            ]
+        )
+    write(
+        os.path.join(a.out, "prs.csv"),
+        ["id", "title", "created", "first_commit", "first_review", "merged", "size"],
+        rows,
+    )
 
     print("Развёртывания…")
     rows = []
     if a.deploy_workflow:
-        for run in gh(f"/repos/{repo}/actions/workflows/{a.deploy_workflow}/runs?branch={a.branch}", token):
-            if run["status"] != "completed" or run["conclusion"] not in ("success", "failure"):
+        wf_path = (
+            f"/repos/{repo}/actions/workflows/"
+            + f"{a.deploy_workflow}/runs?branch={a.branch}"
+        )
+        for run in gh(wf_path, token):
+            if run["status"] != "completed" or run["conclusion"] not in (
+                "success",
+                "failure",
+            ):
                 continue
             rows.append([run["id"], run["updated_at"], run["conclusion"]])
     write(os.path.join(a.out, "deployments.csv"), ["id", "time", "status"], rows)
@@ -152,13 +209,45 @@ def dora_level(name, v):
     if v is None:
         return "—"
     if name == "df":  # развёртываний в неделю
-        return "элитный" if v >= 7 else "высокий" if v >= 1 else "средний" if v >= 0.25 else "низкий"
+        return (
+            "элитный"
+            if v >= 7
+            else "высокий"
+            if v >= 1
+            else "средний"
+            if v >= 0.25
+            else "низкий"
+        )
     if name == "lt":  # дни
-        return "элитный" if v < 1 else "высокий" if v <= 7 else "средний" if v <= 30 else "низкий"
+        return (
+            "элитный"
+            if v < 1
+            else "высокий"
+            if v <= 7
+            else "средний"
+            if v <= 30
+            else "низкий"
+        )
     if name == "cfr":  # доля
-        return "элитный" if v <= 0.15 else "высокий" if v <= 0.30 else "средний" if v <= 0.45 else "низкий"
+        return (
+            "элитный"
+            if v <= 0.15
+            else "высокий"
+            if v <= 0.30
+            else "средний"
+            if v <= 0.45
+            else "низкий"
+        )
     if name == "mttr":  # часы
-        return "элитный" if v < 1 else "высокий" if v < 24 else "средний" if v < 24 * 7 else "низкий"
+        return (
+            "элитный"
+            if v < 1
+            else "высокий"
+            if v < 24
+            else "средний"
+            if v < 24 * 7
+            else "низкий"
+        )
 
 
 def report(a):
@@ -167,8 +256,14 @@ def report(a):
     deps = read(os.path.join(a.data, "deployments.csv"))
     os.makedirs(a.out, exist_ok=True)
     for i in issues:
-        i["created"], i["started"], i["done"] = ts(i["created"]), ts(i.get("started")), ts(i.get("done"))
-        i["labels"] = [x.strip().lower() for x in (i.get("labels") or "").split(";") if x.strip()]
+        i["created"], i["started"], i["done"] = (
+            ts(i["created"]),
+            ts(i.get("started")),
+            ts(i.get("done")),
+        )
+        i["labels"] = [
+            x.strip().lower() for x in (i.get("labels") or "").split(";") if x.strip()
+        ]
     incidents = [i for i in issues if "incident" in i["labels"]]
     work = [i for i in issues if "incident" not in i["labels"]]
 
@@ -180,12 +275,21 @@ def report(a):
         sys.exit("Нет данных о задачах (issues.csv)")
     start = min(i["created"] for i in issues)
     end = max([i["done"] for i in issues if i["done"]] + [i["created"] for i in issues])
-    week0 = (start - timedelta(days=start.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
+    week0 = (start - timedelta(days=start.weekday())).replace(
+        hour=0, minute=0, second=0, microsecond=0
+    )
     nweeks = int(days(end - week0) // 7) + 1
     thr = [0] * nweeks
     for i in finished:
         thr[int(days(i["done"] - week0) // 7)] += 1
-    write(os.path.join(a.out, "throughput_weekly.csv"), ["week_start", "throughput"], [[(week0 + timedelta(weeks=k)).date().isoformat(), thr[k]] for k in range(nweeks)])
+    write(
+        os.path.join(a.out, "throughput_weekly.csv"),
+        ["week_start", "throughput"],
+        [
+            [(week0 + timedelta(weeks=k)).date().isoformat(), thr[k]]
+            for k in range(nweeks)
+        ],
+    )
     now = end
     wip_now = [i for i in work if i["started"] and not i["done"]]
     ages = [days(now - i["started"]) for i in wip_now]
@@ -209,31 +313,80 @@ def report(a):
 
     # ── pull request
     pr_size = [float(p["size"]) for p in prs if p.get("size")]
-    to_review = [days(ts(p["first_review"]) - ts(p["created"])) * 24 for p in prs if p.get("first_review")]
-    to_merge = [days(ts(p["merged"]) - ts(p["created"])) * 24 for p in prs if p.get("merged")]
+    to_review = [
+        days(ts(p["first_review"]) - ts(p["created"])) * 24
+        for p in prs
+        if p.get("first_review")
+    ]
+    to_merge = [
+        days(ts(p["merged"]) - ts(p["created"])) * 24 for p in prs if p.get("merged")
+    ]
 
     lt_med = statistics.median(lt_changes) if lt_changes else None
     mttr_med = statistics.median(mttr) if mttr else None
     md = []
     md.append("# Метрики процесса команды\n")
-    md.append(f"Период: {start.date()} — {end.date()} ({period_w:.1f} нед.). Задач: {len(work)}, завершено: {len(finished)}; pull request: {len(prs)}; развёртываний: {len(ok)} успешных, {len(failed)} неуспешных; инцидентов: {len(incidents)}.\n")
+    md.append(
+        f"Период: {start.date()} — {end.date()} ({period_w:.1f} нед.). "
+        f"Задач: {len(work)}, завершено: {len(finished)}; "
+        f"pull request: {len(prs)}; развёртываний: {len(ok)} успешных, "
+        f"{len(failed)} неуспешных; инцидентов: {len(incidents)}.\n"
+    )
     md.append("## Метрики DORA\n")
     md.append("| Метрика | Значение | Уровень |\n|---|---|---|")
-    md.append(f"| Частота развёртываний | {'—' if df is None else f'{df:.2f} в неделю'} | {dora_level('df', df)} |")
-    md.append(f"| Время выполнения изменений (медиана) | {fmt(lt_med)} | {dora_level('lt', lt_med)} |")
-    md.append(f"| Доля неудачных изменений | {'—' if cfr is None else f'{cfr * 100:.0f}%'} | {dora_level('cfr', cfr)} |")
-    md.append(f"| Время восстановления (медиана) | {fmt(mttr_med, 'ч')} | {dora_level('mttr', mttr_med)} |\n")
+    df_str = "—" if df is None else f"{df:.2f} в неделю"
+    md.append(f"| Частота развёртываний | {df_str} | {dora_level('df', df)} |")
+    md.append(
+        f"| Время выполнения изменений (медиана) | {fmt(lt_med)} "
+        f"| {dora_level('lt', lt_med)} |"
+    )
+    cfr_str = "—" if cfr is None else f"{cfr * 100:.0f}%"
+    md.append(f"| Доля неудачных изменений | {cfr_str} | {dora_level('cfr', cfr)} |")
+    md.append(
+        f"| Время восстановления (медиана) | {fmt(mttr_med, 'ч')} "
+        f"| {dora_level('mttr', mttr_med)} |\n"
+    )
     md.append("## Метрики потока\n")
     md.append("| Метрика | p50 | p85 | p95 |\n|---|---|---|---|")
-    md.append(f"| Время цикла задачи | {fmt(pct(cycle, 50))} | {fmt(pct(cycle, 85))} | {fmt(pct(cycle, 95))} |")
-    md.append(f"| Время выполнения задачи (от создания) | {fmt(pct(lead, 50))} | {fmt(pct(lead, 85))} | {fmt(pct(lead, 95))} |")
-    md.append(f"| Время до первого ревью PR | {fmt(pct(to_review, 50), 'ч')} | {fmt(pct(to_review, 85), 'ч')} | {fmt(pct(to_review, 95), 'ч')} |")
-    md.append(f"| Время от открытия до слияния PR | {fmt(pct(to_merge, 50), 'ч')} | {fmt(pct(to_merge, 85), 'ч')} | {fmt(pct(to_merge, 95), 'ч')} |")
-    md.append(f"| Размер PR, строк | {fmt(pct(pr_size, 50), '')} | {fmt(pct(pr_size, 85), '')} | {fmt(pct(pr_size, 95), '')} |\n")
-    md.append(f"Пропускная способность по неделям: {thr} (среднее {statistics.mean(thr):.2f}). Файл throughput_weekly.csv можно передать в monte_carlo.py.\n")
-    md.append(f"Незавершённая работа на конец периода: {len(wip_now)} задач; возраст: {', '.join(f'{x:.1f}' for x in sorted(ages, reverse=True)) or '—'} дн.\n")
-    md.append(f"Соглашение об уровне обслуживания (SLE): 85% задач завершаются за {fmt(pct(cycle, 85))} или быстрее.\n")
-    md.append("## Интерпретация\n\n_Заполняет команда: где узкое место, какие выбросы, что изменилось после экспериментов._\n")
+    md.append(
+        f"| Время цикла задачи | {fmt(pct(cycle, 50))} "
+        f"| {fmt(pct(cycle, 85))} | {fmt(pct(cycle, 95))} |"
+    )
+    md.append(
+        f"| Время выполнения задачи (от создания) | {fmt(pct(lead, 50))} "
+        f"| {fmt(pct(lead, 85))} | {fmt(pct(lead, 95))} |"
+    )
+    md.append(
+        f"| Время до первого ревью PR | {fmt(pct(to_review, 50), 'ч')} "
+        f"| {fmt(pct(to_review, 85), 'ч')} | {fmt(pct(to_review, 95), 'ч')} |"
+    )
+    md.append(
+        f"| Время от открытия до слияния PR | {fmt(pct(to_merge, 50), 'ч')} "
+        f"| {fmt(pct(to_merge, 85), 'ч')} | {fmt(pct(to_merge, 95), 'ч')} |"
+    )
+    md.append(
+        f"| Размер PR, строк | {fmt(pct(pr_size, 50), '')} "
+        f"| {fmt(pct(pr_size, 85), '')} | {fmt(pct(pr_size, 95), '')} |\n"
+    )
+    md.append(
+        f"Пропускная способность по неделям: {thr} "
+        f"(среднее {statistics.mean(thr):.2f}). "
+        f"Файл throughput_weekly.csv можно передать в monte_carlo.py.\n"
+    )
+    ages_str = ", ".join(f"{x:.1f}" for x in sorted(ages, reverse=True)) or "—"
+    md.append(
+        f"Незавершённая работа на конец периода: {len(wip_now)} задач; "
+        f"возраст: {ages_str} дн.\n"
+    )
+    md.append(
+        f"Соглашение об уровне обслуживания (SLE): 85% задач завершаются за "
+        f"{fmt(pct(cycle, 85))} или быстрее.\n"
+    )
+    md.append(
+        "## Интерпретация\n\n"
+        "_Заполняет команда: где узкое место, какие выбросы, "
+        "что изменилось после экспериментов._\n"
+    )
     with open(os.path.join(a.out, "metrics_auto.md"), "w", encoding="utf-8") as f:
         f.write("\n".join(md))
     print("\n".join(md))
@@ -244,11 +397,14 @@ def report(a):
 def plots(out, issues, work, finished, cycle, thr, week0, start, end):
     try:
         import matplotlib
+
         matplotlib.use("Agg")
-        import matplotlib.pyplot as plt
         import matplotlib.dates as mdates
+        import matplotlib.pyplot as plt
     except ImportError:
-        print("\nmatplotlib не установлен — графики не построены (pip install matplotlib)")
+        print(
+            "\nmatplotlib не установлен — графики не построены (pip install matplotlib)"
+        )
         return
     teal, amber, sage, rust = "#0F6E6A", "#F2A541", "#9BB8B3", "#C8553D"
 
@@ -258,12 +414,35 @@ def plots(out, issues, work, finished, cycle, thr, week0, start, end):
     d = day0
     while d <= end + timedelta(days=1):
         xs.append(d)
-        back.append(sum(1 for i in work if i["created"] <= d and not (i["started"] and i["started"] <= d) and not (i["done"] and i["done"] <= d)))
-        prog.append(sum(1 for i in work if i["started"] and i["started"] <= d and not (i["done"] and i["done"] <= d)))
+        back.append(
+            sum(
+                1
+                for i in work
+                if i["created"] <= d
+                and not (i["started"] and i["started"] <= d)
+                and not (i["done"] and i["done"] <= d)
+            )
+        )
+        prog.append(
+            sum(
+                1
+                for i in work
+                if i["started"]
+                and i["started"] <= d
+                and not (i["done"] and i["done"] <= d)
+            )
+        )
         done.append(sum(1 for i in work if i["done"] and i["done"] <= d))
         d += timedelta(days=1)
     fig, ax = plt.subplots(figsize=(9, 4.8))
-    ax.stackplot(xs, done, prog, back, labels=["Готово", "В работе", "Бэклог"], colors=[teal, amber, sage])
+    ax.stackplot(
+        xs,
+        done,
+        prog,
+        back,
+        labels=["Готово", "В работе", "Бэклог"],
+        colors=[teal, amber, sage],
+    )
     ax.set_title("Накопительная диаграмма потока (CFD)")
     ax.set_ylabel("Задач")
     ax.legend(loc="upper left", frameon=False)
@@ -306,7 +485,10 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("collect", help="собрать данные из GitHub API в CSV")
     c.add_argument("--repo", required=True, help="owner/name")
-    c.add_argument("--deploy-workflow", help="имя файла workflow развёртывания, например deploy.yml")
+    c.add_argument(
+        "--deploy-workflow",
+        help="имя файла workflow развёртывания, например deploy.yml",
+    )
     c.add_argument("--branch", default="main")
     c.add_argument("--start-label", default="in progress")
     c.add_argument("--out", default="data")

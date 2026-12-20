@@ -1,4 +1,5 @@
 import random
+
 from locust import HttpUser, between, task
 
 STATUSES = ["todo", "in_progress", "review", "done"]

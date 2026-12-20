@@ -9,6 +9,7 @@
     python monte_carlo.py --history 3 5 2 4 6 3 4 5 --backlog 40
     python monte_carlo.py --csv throughput_weekly.csv --backlog 25 --plot forecast.png
 """
+
 import argparse
 import csv
 import math
@@ -38,7 +39,9 @@ def percentile(sorted_vals, p):
 def main():
     ap = argparse.ArgumentParser()
     g = ap.add_mutually_exclusive_group(required=True)
-    g.add_argument("--history", type=int, nargs="+", help="пропускная способность по периодам")
+    g.add_argument(
+        "--history", type=int, nargs="+", help="пропускная способность по периодам"
+    )
     g.add_argument("--csv", help="CSV с колонкой throughput")
     ap.add_argument("--backlog", type=int, required=True, help="число оставшихся задач")
     ap.add_argument("--runs", type=int, default=10000)
@@ -52,21 +55,29 @@ def main():
     else:
         history = a.history
     res = simulate(history, a.backlog, a.runs, a.seed)
-    print(f"История ({len(history)} периодов): {history}; среднее {sum(history) / len(history):.2f}")
+    avg = sum(history) / len(history)
+    print(f"История ({len(history)} периодов): {history}; среднее {avg:.2f}")
     print(f"Бэклог: {a.backlog} задач, симуляций: {a.runs}\n")
     cnt = Counter(res)
     cum = 0
     print(f"{'Периодов':>9}  {'Доля':>6}  {'Накоп.':>6}")
     for k in sorted(cnt):
         cum += cnt[k]
-        print(f"{k:>9}  {cnt[k] / a.runs * 100:>5.1f}%  {cum / a.runs * 100:>5.1f}%  {'#' * int(cnt[k] / a.runs * 100)}")
+        share = cnt[k] / a.runs * 100
+        cum_share = cum / a.runs * 100
+        bar = "#" * int(share)
+        print(f"{k:>9}  {share:>5.1f}%  {cum_share:>5.1f}%  {bar}")
     print()
     for p in (50, 70, 85, 95):
-        print(f"С вероятностью {p}% бэклог будет выполнен не позже чем за {percentile(res, p)} {a.unit}")
+        val = percentile(res, p)
+        print(
+            f"С вероятностью {p}% бэклог будет выполнен не позже чем за {val} {a.unit}"
+        )
 
     if a.plot:
         try:
             import matplotlib
+
             matplotlib.use("Agg")
             import matplotlib.pyplot as plt
         except ImportError:

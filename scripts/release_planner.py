@@ -20,6 +20,7 @@ depends_on — список id через ';'; must — 1/0.
 Запуск:
     python release_planner.py ../examples/backlog.csv --capacity 30
 """
+
 import argparse
 import csv
 import sys
@@ -29,14 +30,21 @@ def load(path):
     items = []
     with open(path, encoding="utf-8-sig") as f:
         for row in csv.DictReader(f):
-            items.append({
-                "id": row["id"].strip(),
-                "title": row.get("title", "").strip(),
-                "v": float(row["value"]),
-                "w": float(row["effort"]),
-                "deps": [d.strip() for d in (row.get("depends_on") or "").split(";") if d.strip()],
-                "must": (row.get("must") or "0").strip() in ("1", "true", "yes", "да"),
-            })
+            items.append(
+                {
+                    "id": row["id"].strip(),
+                    "title": row.get("title", "").strip(),
+                    "v": float(row["value"]),
+                    "w": float(row["effort"]),
+                    "deps": [
+                        d.strip()
+                        for d in (row.get("depends_on") or "").split(";")
+                        if d.strip()
+                    ],
+                    "must": (row.get("must") or "0").strip()
+                    in ("1", "true", "yes", "да"),
+                }
+            )
     ids = {it["id"] for it in items}
     for it in items:
         for d in it["deps"]:
@@ -46,7 +54,7 @@ def load(path):
 
 
 def closure(items):
-    """Для каждой истории — множество всех историй, от которых она зависит (транзитивно)."""
+    """Для каждой истории — множество историй, от которых она зависит (транзитивно)."""
     by_id = {it["id"]: it for it in items}
     memo = {}
 
@@ -70,7 +78,7 @@ def feasible(sel, items, need, cap):
 
 
 def greedy(items, need, cap):
-    """Жадно по v/w; история берётся вместе со всеми её зависимостями, если помещается."""
+    """Жадно по v/w; история берётся вместе с зависимостями, если помещается."""
     by_id = {it["id"]: it for it in items}
     sel = set()
     for it in items:
@@ -95,12 +103,16 @@ def branch_and_bound(items, need, cap):
     base_w = sum(by_id[i]["w"] for i in forced)
     if base_w > cap:
         sys.exit(f"Обязательные истории ({base_w}) не помещаются в ёмкость {cap}")
-    free = sorted([it for it in items if it["id"] not in forced], key=lambda x: x["v"] / x["w"], reverse=True)
+    free = sorted(
+        [it for it in items if it["id"] not in forced],
+        key=lambda x: x["v"] / x["w"],
+        reverse=True,
+    )
     best = {"val": -1.0, "sel": set()}
     nodes = [0]
 
     def bound(k, w, v):
-        # дробный рюкзак по оставшимся историям (зависимости ослаблены) — верхняя граница
+        # дробный рюкзак по оставшимся историям (зависимости ослаблены)
         for it in free[k:]:
             if w + it["w"] <= cap:
                 w += it["w"]
@@ -129,7 +141,6 @@ def branch_and_bound(items, need, cap):
 
 
 def report(name, sel, items):
-    by_id = {it["id"]: it for it in items}
     order = [it for it in items if it["id"] in sel]
     v = sum(it["v"] for it in order)
     w = sum(it["w"] for it in order)
@@ -143,19 +154,32 @@ def report(name, sel, items):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("csv")
-    ap.add_argument("--capacity", "-W", type=float, required=True, help="ёмкость команды на релиз (в тех же единицах, что effort)")
+    ap.add_argument(
+        "--capacity",
+        "-W",
+        type=float,
+        required=True,
+        help="ёмкость команды на релиз (в тех же единицах, что effort)",
+    )
     a = ap.parse_args()
     items = load(a.csv)
     need = closure(items)
     g = greedy(items, need, a.capacity)
     opt, nodes = branch_and_bound(items, need, a.capacity)
-    assert feasible(opt, items, need, a.capacity) and feasible(g, items, need, a.capacity)
+    assert feasible(opt, items, need, a.capacity) and feasible(
+        g, items, need, a.capacity
+    )
     print(f"Историй в бэклоге: {len(items)}, ёмкость W = {a.capacity:g}")
     vg = report("Жадное решение (по убыванию v/w)", g, items)
     vo = report(f"Оптимальное решение (ветви и границы, узлов: {nodes})", opt, items)
     if vo > vg:
         print(f"\nОптимум лучше жадного на {vo - vg:g} ({(vo - vg) / vg * 100:.1f}%).")
-        print("Только в жадном:", ", ".join(sorted(g - opt)) or "—", "| только в оптимуме:", ", ".join(sorted(opt - g)) or "—")
+        print(
+            "Только в жадном:",
+            ", ".join(sorted(g - opt)) or "—",
+            "| только в оптимуме:",
+            ", ".join(sorted(opt - g)) or "—",
+        )
     else:
         print("\nЖадное решение совпало по ценности с оптимальным.")
 

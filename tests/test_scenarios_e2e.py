@@ -2,7 +2,11 @@ def test_scenario_us01_create_and_view_task(client) -> None:
     """Сценарий приёмки US-01: создание задачи и её отображение на доске."""
     create_resp = client.post(
         "/tasks",
-        json={"title": "Настроить CI/CD", "description": "Добавить pytest", "priority": 5},
+        json={
+            "title": "Настроить CI/CD",
+            "description": "Добавить pytest",
+            "priority": 5,
+        },
     )
     assert create_resp.status_code == 201
     created = create_resp.json()

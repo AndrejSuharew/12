@@ -16,6 +16,7 @@ o, m, p — оптимистическая, наиболее вероятная 
 Запуск:
     python pert_cpm.py ../examples/tasks.csv --deadline 20 --mermaid
 """
+
 import argparse
 import csv
 import math
@@ -35,10 +36,16 @@ def load(path):
                 sys.exit(f"{r['id']}: должно выполняться o <= m <= p")
             tasks[r["id"].strip()] = {
                 "name": r.get("name", "").strip(),
-                "o": o, "m": m, "p": p,
+                "o": o,
+                "m": m,
+                "p": p,
                 "E": (o + 4 * m + p) / 6,
                 "s": (p - o) / 6,
-                "deps": [d.strip() for d in (r.get("depends_on") or "").split(";") if d.strip()],
+                "deps": [
+                    d.strip()
+                    for d in (r.get("depends_on") or "").split(";")
+                    if d.strip()
+                ],
             }
     return tasks
 
@@ -67,8 +74,14 @@ def topo(tasks):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("csv")
-    ap.add_argument("--deadline", type=float, help="срок, для которого оценить вероятность завершения")
-    ap.add_argument("--mermaid", action="store_true", help="вывести граф в формате Mermaid")
+    ap.add_argument(
+        "--deadline",
+        type=float,
+        help="срок, для которого оценить вероятность завершения",
+    )
+    ap.add_argument(
+        "--mermaid", action="store_true", help="вывести граф в формате Mermaid"
+    )
     a = ap.parse_args()
     T = load(a.csv)
     order = topo(T)
@@ -85,18 +98,28 @@ def main():
         T[t]["LS"] = T[t]["LF"] - T[t]["E"]
         T[t]["slack"] = T[t]["LS"] - T[t]["ES"]
 
-    print(f"{'id':<5}{'E':>6}{'σ':>6}{'ES':>7}{'EF':>7}{'LS':>7}{'LF':>7}{'резерв':>8}  задача")
+    print(
+        f"{'id':<5}{'E':>6}{'σ':>6}{'ES':>7}{'EF':>7}"
+        f"{'LS':>7}{'LF':>7}{'резерв':>8}  задача"
+    )
     for t in order:
         x = T[t]
         mark = " *" if abs(x["slack"]) < 1e-9 else ""
-        print(f"{t:<5}{x['E']:>6.2f}{x['s']:>6.2f}{x['ES']:>7.2f}{x['EF']:>7.2f}{x['LS']:>7.2f}{x['LF']:>7.2f}{x['slack']:>8.2f}  {x['name']}{mark}")
+        print(
+            f"{t:<5}{x['E']:>6.2f}{x['s']:>6.2f}{x['ES']:>7.2f}{x['EF']:>7.2f}"
+            f"{x['LS']:>7.2f}{x['LF']:>7.2f}{x['slack']:>8.2f}  {x['name']}{mark}"
+        )
 
-    # критический путь: идём от конечной критической задачи назад по критическим предшественникам
+    # критический путь: идём от конечной критической задачи назад
     crit = []
     cur = max((t for t in T if abs(T[t]["slack"]) < 1e-9), key=lambda t: T[t]["EF"])
     while cur:
         crit.append(cur)
-        prev = [d for d in T[cur]["deps"] if abs(T[d]["slack"]) < 1e-9 and abs(T[d]["EF"] - T[cur]["ES"]) < 1e-9]
+        prev = [
+            d
+            for d in T[cur]["deps"]
+            if abs(T[d]["slack"]) < 1e-9 and abs(T[d]["EF"] - T[cur]["ES"]) < 1e-9
+        ]
         cur = prev[0] if prev else None
     crit.reverse()
     sigma = math.sqrt(sum(T[t]["s"] ** 2 for t in crit))
@@ -105,14 +128,24 @@ def main():
     for p, z in ((50, 0), (85, 1.04), (90, 1.28), (95, 1.65)):
         print(f"  срок с вероятностью {p}%: {finish + z * sigma:.2f}")
     if a.deadline is not None:
-        pr = phi((a.deadline - finish) / sigma) if sigma > 0 else float(a.deadline >= finish)
+        pr = (
+            phi((a.deadline - finish) / sigma)
+            if sigma > 0
+            else float(a.deadline >= finish)
+        )
         print(f"Вероятность завершить к сроку {a.deadline:g}: {pr * 100:.1f}%")
-    print("(* — задача на критическом пути; оценка вероятности учитывает только критический путь)")
+    print(
+        "(* — задача на критическом пути; "
+        "оценка вероятности учитывает только критический путь)"
+    )
 
     if a.mermaid:
         print("\n```mermaid\nflowchart LR")
         for t in order:
-            print(f'    {t}["{t}: {T[t]["name"]}<br/>E={T[t]["E"]:.1f}, резерв={T[t]["slack"]:.1f}"]')
+            name = T[t]["name"]
+            est = T[t]["E"]
+            slack = T[t]["slack"]
+            print(f'    {t}["{t}: {name}<br/>E={est:.1f}, резерв={slack:.1f}"]')
         for t in order:
             for d in T[t]["deps"]:
                 arrow = "==>" if d in crit and t in crit else "-->"

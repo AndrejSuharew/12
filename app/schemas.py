@@ -30,7 +30,9 @@ class TaskUpdate(BaseModel):
 class TaskAssign(BaseModel):
     """Схема для назначения исполнителя (US-05)."""
 
-    assignee: str = Field(..., min_length=1, max_length=100, description="Имя исполнителя")
+    assignee: str = Field(
+        ..., min_length=1, max_length=100, description="Имя исполнителя"
+    )
 
 
 class TaskStatusUpdate(BaseModel):

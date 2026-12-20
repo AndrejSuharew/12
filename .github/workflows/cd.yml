@@ -1,0 +1,61 @@
+name: CD
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types:
+      - completed
+    branches: [main]
+
+permissions:
+  contents: read
+  packages: write
+  deployments: write
+
+jobs:
+  deploy:
+    name: Build & Publish Docker Image
+    runs-on: ubuntu-latest
+    # Запускаем деплой только если конвейер CI завершился успешно
+    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+    # Фиксация каждого выпуска в разделе GitHub Deployments (для метрик DORA в ЛР 4)
+    environment:
+      name: production
+      url: https://github.com{{ github.repository }}/pkgs/container/optiplan-app
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: Log in to GitHub Container Registry (ghcr.io)
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract Docker metadata (tags & labels)
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/optiplan-app
+          tags: |
+            type=sha,prefix=sha-
+            type=raw,value=latest
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+
+      - name: Record deployment summary
+        run: |
+          echo "### Развёртывание завершено успешно" >> $GITHUB_STEP_SUMMARY
+          echo "- **Коммит:** \`${{ github.event.workflow_run.head_sha }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "- **Образ:** \`ghcr.io/${{ github.repository_owner }}/optiplan-app:latest\`" >> $GITHUB_STEP_SUMMARY
+          echo "- **Время (UTC):** $(date -u +'%Y-%m-%d %H:%M:%S')" >> $GITHUB_STEP_SUMMARY

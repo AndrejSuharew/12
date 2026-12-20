@@ -67,7 +67,9 @@ def plot_scatter(rows: list[dict[str, object]]) -> None:
     y_vals = [int(r["total_cc"]) for r in rows]
     sizes = [max(int(r["loc"]) * 3, 60) for r in rows]
 
-    plt.scatter(x_vals, y_vals, s=sizes, alpha=0.75, color="#2563eb", edgecolors="black")
+    plt.scatter(
+        x_vals, y_vals, s=sizes, alpha=0.75, color="#2563eb", edgecolors="black"
+    )
 
     for row in rows:
         plt.annotate(
@@ -80,8 +82,12 @@ def plot_scatter(rows: list[dict[str, object]]) -> None:
 
     # Медианные линии для выделения правого верхнего квадранта (горячих точек)
     if x_vals and y_vals:
-        plt.axvline(sum(x_vals) / len(x_vals), color="gray", linestyle="--", linewidth=1)
-        plt.axhline(sum(y_vals) / len(y_vals), color="gray", linestyle="--", linewidth=1)
+        plt.axvline(
+            sum(x_vals) / len(x_vals), color="gray", linestyle="--", linewidth=1
+        )
+        plt.axhline(
+            sum(y_vals) / len(y_vals), color="gray", linestyle="--", linewidth=1
+        )
 
     plt.title("Диаграмма рассеяния горячих точек кода (OptiPlan)")
     plt.xlabel("Частота изменений (количество коммитов в Git)")

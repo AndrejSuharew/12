@@ -1,4 +1,5 @@
 import random
+
 from sqlalchemy import func, select
 
 from app.database import Base, SessionLocal, engine
@@ -25,7 +26,7 @@ def seed_database(target_count: int = TOTAL_RECORDS) -> None:
             batch = [
                 Task(
                     title=f"Задача #{existing + offset + i}: оптимизация модуля",
-                    description="Тестовое описание задачи для нагрузочного тестирования",
+                    description="Тестовое описание задачи нагрузочного тестирования",
                     status=random.choice(STATUSES),
                     assignee=random.choice(ASSIGNEES),
                     priority=random.randint(1, 5),

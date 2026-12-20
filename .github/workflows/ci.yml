@@ -1,61 +1,42 @@
-name: CD
+name: CI
 
 on:
-  workflow_run:
-    workflows: ["CI"]
-    types:
-      - completed
+  pull_request:
+  push:
     branches: [main]
 
-permissions:
-  contents: read
-  packages: write
-  deployments: write
-
 jobs:
-  deploy:
-    name: Build & Publish Docker Image
+  pipeline:
     runs-on: ubuntu-latest
-    # Запускаем деплой только если конвейер CI завершился успешно
-    if: ${{ github.event.workflow_run.conclusion == 'success' }}
-    # Фиксация каждого выпуска в разделе GitHub Deployments (для метрик DORA в ЛР 4)
-    environment:
-      name: production
-      url: https://github.com{{ github.repository }}/pkgs/container/optiplan-app
-
+    services:
+      db:
+        image: postgres:16
+        env:
+          POSTGRES_USER: optiplan
+          POSTGRES_PASSWORD: optiplan_secret
+          POSTGRES_DB: optiplan_db
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    env:
+      DB_HOST: localhost
+      DB_PORT: 5432
+      DB_USER: optiplan
+      DB_PASSWORD: optiplan_secret
+      DB_NAME: optiplan_db
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          python-version: "3.12"
 
-      - name: Log in to GitHub Container Registry (ghcr.io)
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Install dependencies
+        run: pip install -r requirements.txt pytest-cov
 
-      - name: Extract Docker metadata (tags & labels)
-        id: meta
-        uses: docker/metadata-action@v5
-        with:
-          images: ghcr.io/${{ github.repository_owner }}/optiplan-app
-          tags: |
-            type=sha,prefix=sha-
-            type=raw,value=latest
+      - name: Lint and format check
+        run: ruff check . && ruff format --check .
 
-      - name: Build and push Docker image
-        uses: docker/build-push-action@v5
-        with:
-          context: .
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+      - name: Run unit tests
+        run: pytest --cov=app --cov-report=xml --cov-fail-under=70
 
-      - name: Record deployment summary
-        run: |
-          echo "### Развёртывание завершено успешно" >> $GITHUB_STEP_SUMMARY
-          echo "- **Коммит:** \`${{ github.event.workflow_run.head_sha }}\`" >> $GITHUB_STEP_SUMMARY
-          echo "- **Образ:** \`ghcr.io/${{ github.repository_owner }}/optiplan-app:latest\`" >> $GITHUB_STEP_SUMMARY
-          echo "- **Время (UTC):** $(date -u +'%Y-%m-%d %H:%M:%S')" >> $GITHUB_STEP_SUMMARY
+      - name: Build Docker image
+        run: docker build -t optiplan-app:ci .

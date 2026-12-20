@@ -25,7 +25,9 @@ def validate_status_transition(current_status: str, new_status: str) -> None:
     if new_status not in allowed:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Invalid status transition from '{current_status}' to '{new_status}'",
+            detail=(
+                f"Invalid status transition from '{current_status}' to '{new_status}'"
+            ),
         )
 
 
