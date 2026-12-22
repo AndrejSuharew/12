@@ -12,3 +12,4 @@ httpx
 mypy
 radon
 bandit
+email-validator

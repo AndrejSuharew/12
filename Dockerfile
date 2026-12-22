@@ -21,6 +21,7 @@ COPY --from=builder /build/wheels /wheels
 RUN pip install --no-cache /wheels/* && rm -rf /wheels
 
 COPY ./app ./app
+COPY ./tests ./tests
 
 EXPOSE 8000
 

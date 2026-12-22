@@ -21,7 +21,7 @@ jobs:
     # Фиксация каждого выпуска в разделе GitHub Deployments (для метрик DORA в ЛР 4)
     environment:
       name: production
-      url: https://github.com{{ github.repository }}/pkgs/container/optiplan-app
+      url: https://github.com/${{ github.repository }}/pkgs/container/optiplan-app
 
     steps:
       - name: Checkout repository

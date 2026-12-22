@@ -10,6 +10,11 @@ class Settings(BaseSettings):
     db_password: str = "optiplan_secret"
     db_name: str = "optiplan_db"
 
+    # Настройки сессий
+    session_cookie_name: str = "optiplan_session"
+    session_expire_hours: int = 24
+    cookie_secure: bool = False  # False для локального запуска по HTTP в Docker
+
     @property
     def database_url(self) -> str:
         return (

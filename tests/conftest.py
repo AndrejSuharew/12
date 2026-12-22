@@ -46,3 +46,24 @@ def client(db_session):
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
+
+
+@pytest.fixture()
+def auth_client(client):
+    """Клиент с зарегистрированным пользователем и активной сессионной cookie."""
+    user_payload = {
+        "email": "tester@example.com",
+        "password": "password123",
+        "full_name": "Тестовый Пользователь",
+        "position": "QA Engineer",
+    }
+    reg_resp = client.post("/auth/register", json=user_payload)
+    assert reg_resp.status_code == 201
+
+    login_resp = client.post(
+        "/auth/login",
+        json={"email": user_payload["email"], "password": user_payload["password"]},
+    )
+    assert login_resp.status_code == 200
+    client.current_user = login_resp.json()
+    return client

@@ -7,10 +7,11 @@ from app.main import app
 client = TestClient(app)
 
 
-def test_root_endpoint() -> None:
+def test_root_endpoint_serves_html() -> None:
     response = client.get("/")
     assert response.status_code == 200
-    assert response.json()["status"] == "running"
+    assert "text/html" in response.headers["content-type"]
+    assert "OptiPlan" in response.text
 
 
 @patch("app.main.check_db_connection", return_value=True)
